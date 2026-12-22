@@ -122,7 +122,6 @@ struct MemoCardWidgetEntryView: View {
         }
         .containerBackground(for: .widget) {
             if isVisualFirst, let thumbnail {
-                // Sample edge pixel color so full-bleed study cards blend invisibly like the native Photos widget.
                 sampledEdgeColor(from: thumbnail) ?? Color(.systemBackground)
             } else if let card {
                 card.stickyColor.surfaceColor(for: colorScheme)
@@ -132,8 +131,46 @@ struct MemoCardWidgetEntryView: View {
         }
     }
 
-    /// 100% full-bleed gallery-style layout matching the native Photos widget dimensions,
-    /// with optional ultra-compact floating translucent micro-controls tucked in the bottom-right corner.
+    /// Unified ultra-compact floating translucent capsule tucked in the bottom-right corner
+    /// across BOTH image/handwriting cards and text/Markdown/mixed cards.
+    private func floatingActionCapsule(for card: WidgetCardItem) -> some View {
+        HStack(spacing: 5) {
+            HStack(spacing: 3) {
+                Circle()
+                    .fill(card.masteryLevel.tintColor)
+                    .frame(width: 6, height: 6)
+                Text("\(card.masteryLevel.title) \(entry.displayIndex)/\(max(entry.poolCount, 1))")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.primary)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(.ultraThinMaterial, in: Capsule())
+
+            Button(intent: NextCardWidgetIntent(stateKey: entry.filterConfig.stateKey)) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 26, height: 24)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button(intent: MarkMasteredWidgetIntent(cardID: card.id)) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 24)
+                    .background(MasteryLevel.mastered.tintColor.opacity(0.92), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .shadow(color: .black.opacity(0.12), radius: 4, x: 0, y: 1)
+        .padding(.trailing, 8)
+        .padding(.bottom, 7)
+    }
+
+    /// 100% full-bleed gallery-style layout for image/handwriting cards.
     private func fullBleedGalleryCardView(card: WidgetCardItem, thumbnail: UIImage) -> some View {
         let deepLink = URL(string: "memocard://card/\(card.id.uuidString)") ?? URL(string: "memocard://review")!
 
@@ -159,83 +196,24 @@ struct MemoCardWidgetEntryView: View {
             }
 
             if entry.filterConfig.showOverlayControlsOnImageCards {
-                HStack(spacing: 5) {
-                    // Subtle mastery + index micro-pill
-                    HStack(spacing: 3) {
-                        Circle()
-                            .fill(card.masteryLevel.tintColor)
-                            .frame(width: 6, height: 6)
-                        Text("\(card.masteryLevel.title) \(entry.displayIndex)/\(max(entry.poolCount, 1))")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.primary)
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .background(.ultraThinMaterial, in: Capsule())
-
-                    // Compact Next Card button
-                    Button(intent: NextCardWidgetIntent(stateKey: entry.filterConfig.stateKey)) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 26, height: 24)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-
-                    // Compact Mark Mastered & Archive button
-                    Button(intent: MarkMasteredWidgetIntent(cardID: card.id)) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 26, height: 24)
-                            .background(MasteryLevel.mastered.tintColor.opacity(0.92), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .shadow(color: .black.opacity(0.12), radius: 4, x: 0, y: 1)
-                .padding(.trailing, 8)
-                .padding(.bottom, 7)
+                floatingActionCapsule(for: card)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Clean editorial sticky-note layout for text / Markdown / mixed cards,
+    /// using the same bottom-right floating capsule with zero bulky top or bottom bars.
     private func textOrMixedCardView(card: WidgetCardItem, thumbnail: UIImage?) -> some View {
         let deepLink = URL(string: "memocard://card/\(card.id.uuidString)") ?? URL(string: "memocard://review")!
+        let showControls = entry.filterConfig.showOverlayControlsOnImageCards
 
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                HStack(spacing: 3) {
-                    Image(systemName: card.masteryLevel.symbolName)
-                        .font(.system(size: 10, weight: .bold))
-                    Text(card.masteryLevel.title)
-                        .font(.system(size: 11, weight: .bold))
-                }
-                .foregroundStyle(card.masteryLevel.tintColor)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2.5)
-                .background(card.masteryLevel.tintColor.opacity(0.15), in: Capsule())
-
-                if let deckName = card.deckName {
-                    Text(deckName)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 0)
-
-                Text("\(entry.displayIndex)/\(max(entry.poolCount, 1)) · 归档 \(entry.archivedCount)")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-
+        return ZStack(alignment: .bottomTrailing) {
             Link(destination: deepLink) {
                 Group {
                     if let thumbnail {
                         if family == .systemMedium || family == .systemExtraLarge {
-                            HStack(alignment: .center, spacing: 10) {
+                            HStack(alignment: .top, spacing: 12) {
                                 textBody(card)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                 Image(uiImage: thumbnail)
@@ -245,7 +223,7 @@ struct MemoCardWidgetEntryView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                         } else {
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 8) {
                                 textBody(card)
                                 Image(uiImage: thumbnail)
                                     .resizable()
@@ -259,34 +237,27 @@ struct MemoCardWidgetEntryView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .padding(.bottom, showControls ? 34 : 12)
             }
 
-            HStack(spacing: 8) {
-                Button(intent: NextCardWidgetIntent(stateKey: entry.filterConfig.stateKey)) {
-                    Label("换一张", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
-
-                Button(intent: MarkMasteredWidgetIntent(cardID: card.id)) {
-                    Label("已掌握", systemImage: "checkmark.seal.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .background(MasteryLevel.mastered.tintColor, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
+            if showControls {
+                floatingActionCapsule(for: card)
             }
         }
-        .padding(11)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func textBody(_ card: WidgetCardItem) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
+            if let deckName = card.deckName, !deckName.isEmpty {
+                Text(deckName)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(card.stickyColor.accentColor)
+                    .lineLimit(1)
+            }
+
             Text(card.title)
                 .font(family == .systemMedium ? .headline : .title3.bold())
                 .foregroundStyle(.primary)
@@ -294,9 +265,10 @@ struct MemoCardWidgetEntryView: View {
 
             if !card.excerpt.isEmpty {
                 Text(card.excerpt)
-                    .font(family == .systemExtraLarge ? .body : .caption)
+                    .font(family == .systemExtraLarge ? .body : .subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(family == .systemMedium ? 3 : 6)
+                    .lineSpacing(2)
+                    .lineLimit(family == .systemMedium ? 4 : (family == .systemExtraLarge ? 10 : 12))
             }
 
             if card.hasSelfTestAnswer {
@@ -343,7 +315,6 @@ struct MemoCardWidgetEntryView: View {
         return UIImage(data: data)
     }
 
-    /// Samples the top-left 1x1 pixel of the card image in <1ms to seamlessly blend any edge margin.
     private func sampledEdgeColor(from image: UIImage) -> Color? {
         guard let cgImage = image.cgImage else { return nil }
         var pixel: [UInt8] = [255, 255, 255, 255]
@@ -358,7 +329,6 @@ struct MemoCardWidgetEntryView: View {
         ) else {
             return nil
         }
-        // Sample near (2, 2) to avoid 1px border artifacts while staying on the paper background.
         let sampleX = min(2, max(0, cgImage.width - 1))
         let sampleY = min(2, max(0, cgImage.height - 1))
         if let cropped = cgImage.cropping(to: CGRect(x: sampleX, y: sampleY, width: 1, height: 1)) {
@@ -386,7 +356,7 @@ struct MemoCardReviewWidget: Widget {
             MemoCardWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("墨卡 · 桌面复习卡片")
-        .description("在 iPad 桌面展示未掌握的复习卡片与手写便签，支持满幅图库显示、一键切换与标记已掌握归档。")
+        .description("在 iPad 桌面展示未掌握的复习卡片与手写便签，支持满幅图库显示与悬浮胶囊快捷操作。")
         .supportedFamilies([.systemMedium, .systemLarge, .systemExtraLarge])
         .contentMarginsDisabled()
     }

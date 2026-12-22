@@ -131,7 +131,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Toggle("图片卡片显示右下角悬浮操作胶囊", isOn: Binding(
+                Toggle("显示右下角悬浮操作胶囊", isOn: Binding(
                     get: { widgetFilter.showOverlayControlsOnImageCards },
                     set: {
                         widgetFilter.showOverlayControlsOnImageCards = $0
@@ -141,7 +141,7 @@ struct SettingsView: View {
             } header: {
                 Text("桌面小部件筛选与外观配置")
             } footer: {
-                Text("图片/手写卡片现已默认采用零边距满幅图库布局；关闭右下角悬浮胶囊可获得与系统照片小部件完全一致的纯净视觉。")
+                Text("所有卡片类型均已统一为无顶底栏 + 右下角极简悬浮胶囊设计；关闭悬浮胶囊可获得与系统图库完全一致的纯净展示。")
             }
 
             Section("阅读与新建便签默认项") {
