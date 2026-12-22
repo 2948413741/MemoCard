@@ -175,3 +175,50 @@ public struct PendingWidgetMutation: Codable, Equatable, Sendable {
         self.timestamp = timestamp
     }
 }
+
+/// User-configured widget display preferences stored in SharedStorage so StaticConfiguration widgets
+/// always render reliably on sideloaded builds while still supporting deck and mastery filtering.
+public struct WidgetFilterConfig: Codable, Equatable, Sendable {
+    public var selectedDeckID: UUID?
+    public var onlyUnfamiliarOrVague: Bool
+    public var sortMode: WidgetSortMode
+
+    public init(
+        selectedDeckID: UUID? = nil,
+        onlyUnfamiliarOrVague: Bool = false,
+        sortMode: WidgetSortMode = .unfamiliarFirst
+    ) {
+        self.selectedDeckID = selectedDeckID
+        self.onlyUnfamiliarOrVague = onlyUnfamiliarOrVague
+        self.sortMode = sortMode
+    }
+
+    public var stateKey: String {
+        let deckKey = selectedDeckID?.uuidString ?? "all"
+        return "\(deckKey)_\(onlyUnfamiliarOrVague ? "hard" : "all")_\(sortMode.rawValue)"
+    }
+}
+
+/// Extracts authorized App Group identifiers directly from a CMS-signed embedded.mobileprovision blob
+/// without requiring hardcoded group IDs in public source repositories.
+public enum ProvisioningProfileParser {
+    public static func extractAppGroups(from profileData: Data) -> [String] {
+        guard let startMarker = "<plist".data(using: .utf8),
+              let endMarker = "</plist>".data(using: .utf8),
+              let startRange = profileData.range(of: startMarker),
+              let endRange = profileData.range(of: endMarker, in: startRange.lowerBound..<profileData.endIndex) else {
+            return []
+        }
+
+        let plistData = profileData.subdata(in: startRange.lowerBound..<endRange.upperBound)
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+            return []
+        }
+
+        return groups
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !$0.contains("*") }
+    }
+}

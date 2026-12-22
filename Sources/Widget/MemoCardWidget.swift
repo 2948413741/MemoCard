@@ -6,19 +6,20 @@ import MemoCardCore
 
 struct MemoCardWidgetEntry: TimelineEntry {
     let date: Date
-    let configuration: ReviewWidgetConfigurationIntent
+    let filterConfig: WidgetFilterConfig
     let card: WidgetCardItem?
     let activeCount: Int
     let archivedCount: Int
     let poolCount: Int
     let displayIndex: Int
+    let isUsingAppGroup: Bool
 }
 
-struct MemoCardTimelineProvider: AppIntentTimelineProvider {
+struct MemoCardTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> MemoCardWidgetEntry {
         MemoCardWidgetEntry(
             date: Date(),
-            configuration: ReviewWidgetConfigurationIntent(),
+            filterConfig: WidgetFilterConfig(),
             card: WidgetCardItem(
                 id: UUID(),
                 title: "欧拉公式与泰勒级数",
@@ -37,37 +38,41 @@ struct MemoCardTimelineProvider: AppIntentTimelineProvider {
             activeCount: 12,
             archivedCount: 8,
             poolCount: 12,
-            displayIndex: 1
+            displayIndex: 1,
+            isUsingAppGroup: true
         )
     }
 
-    func snapshot(for configuration: ReviewWidgetConfigurationIntent, in context: Context) async -> MemoCardWidgetEntry {
-        makeEntry(for: configuration, date: Date(), extraOffset: 0)
+    func getSnapshot(in context: Context, completion: @escaping (MemoCardWidgetEntry) -> Void) {
+        if context.isPreview {
+            let live = makeEntry(date: Date(), extraOffset: 0)
+            completion(live.card != nil ? live : placeholder(in: context))
+        } else {
+            completion(makeEntry(date: Date(), extraOffset: 0))
+        }
     }
 
-    func timeline(for configuration: ReviewWidgetConfigurationIntent, in context: Context) async -> Timeline<MemoCardWidgetEntry> {
+    func getTimeline(in context: Context, completion: @escaping (Timeline<MemoCardWidgetEntry>) -> Void) {
         let now = Date()
         var entries: [MemoCardWidgetEntry] = []
-        // Rotate cards gently every 30 minutes across 4 hours, while interactive buttons refresh immediately.
+        // Rotate cards every 30 minutes across 4 hours, while interactive buttons refresh immediately.
         for step in 0..<8 {
             let entryDate = Calendar.current.date(byAdding: .minute, value: step * 30, to: now) ?? now
-            entries.append(makeEntry(for: configuration, date: entryDate, extraOffset: step))
+            entries.append(makeEntry(date: entryDate, extraOffset: step))
         }
-        return Timeline(entries: entries, policy: .atEnd)
+        completion(Timeline(entries: entries, policy: .atEnd))
     }
 
-    private func makeEntry(
-        for configuration: ReviewWidgetConfigurationIntent,
-        date: Date,
-        extraOffset: Int
-    ) -> MemoCardWidgetEntry {
-        let snapshot = SharedStorage.shared.loadWidgetSnapshot()
+    private func makeEntry(date: Date, extraOffset: Int) -> MemoCardWidgetEntry {
+        let storage = SharedStorage.shared
+        let filter = storage.loadWidgetFilterConfig()
+        let snapshot = storage.loadWidgetSnapshot()
         let pool = snapshot.filteredCards(
-            deckID: configuration.selectedDeckUUID,
-            onlyUnfamiliarOrVague: configuration.onlyUnfamiliarOrVague,
-            sortMode: configuration.sortMode.coreSortMode
+            deckID: filter.selectedDeckID,
+            onlyUnfamiliarOrVague: filter.onlyUnfamiliarOrVague,
+            sortMode: filter.sortMode
         )
-        let baseOffset = SharedStorage.shared.rotationOffset(for: configuration.stateKey)
+        let baseOffset = storage.rotationOffset(for: filter.stateKey)
         let combined = baseOffset + extraOffset
         let card: WidgetCardItem?
         let displayIdx: Int
@@ -81,12 +86,13 @@ struct MemoCardTimelineProvider: AppIntentTimelineProvider {
         }
         return MemoCardWidgetEntry(
             date: date,
-            configuration: configuration,
+            filterConfig: filter,
             card: card,
             activeCount: snapshot.activeCount,
             archivedCount: snapshot.archivedCount,
             poolCount: pool.count,
-            displayIndex: displayIdx
+            displayIndex: displayIdx,
+            isUsingAppGroup: storage.isUsingAppGroup
         )
     }
 }
@@ -180,7 +186,7 @@ struct MemoCardWidgetEntryView: View {
 
             // Interactive action row: Next Card + Mark Mastered (Archive)
             HStack(spacing: 8) {
-                Button(intent: NextCardWidgetIntent(stateKey: entry.configuration.stateKey)) {
+                Button(intent: NextCardWidgetIntent(stateKey: entry.filterConfig.stateKey)) {
                     Label("换一张", systemImage: "arrow.triangle.2.circlepath")
                         .font(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
@@ -236,15 +242,25 @@ struct MemoCardWidgetEntryView: View {
 
     private var emptyWidgetView: some View {
         VStack(spacing: 8) {
-            Image(systemName: "checkmark.seal.fill")
+            Image(systemName: entry.isUsingAppGroup ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                 .font(.largeTitle)
-                .foregroundStyle(.green)
-            Text("当前筛选下暂无待复习卡片")
-                .font(.headline)
-            Text("已累计归档 \(entry.archivedCount) 张掌握内容 · 点击打开墨卡新增便签")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+                .foregroundStyle(entry.isUsingAppGroup ? .green : .orange)
+
+            if entry.isUsingAppGroup {
+                Text("当前筛选下暂无待复习卡片")
+                    .font(.headline)
+                Text("已累计归档 \(entry.archivedCount) 张掌握内容 · 点击打开墨卡新增便签")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                Text("尚未连通 App Group 共享容器")
+                    .font(.headline)
+                Text("请在墨卡 → 设置查看共享存储状态，或通过 GitHub Secrets 注入 APP_GROUP_ID 后重编签名。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .widgetURL(URL(string: "memocard://new-handwriting"))
@@ -262,9 +278,8 @@ struct MemoCardReviewWidget: Widget {
     let kind: String = "MemoCardReviewWidget"
 
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(
+        StaticConfiguration(
             kind: kind,
-            intent: ReviewWidgetConfigurationIntent.self,
             provider: MemoCardTimelineProvider()
         ) { entry in
             MemoCardWidgetEntryView(entry: entry)

@@ -3,8 +3,10 @@ import OSLog
 import MemoCardCore
 
 /// Central nil-safe storage manager shared between the main MemoCard app and WidgetKit extension.
-/// Resolves the App Group container dynamically from Info.plist and gracefully degrades to
-/// the private Application Support sandbox if App Groups are unavailable (e.g. wildcard or no-widget build).
+/// Resolves App Group IDs in priority order:
+/// 1. Explicit Info.plist `AppGroupIdentifier` (when injected via CI Secrets)
+/// 2. Auto-discovered from `embedded.mobileprovision` (in Bundle.main or parent .app for extensions)
+/// 3. Graceful fallback to private Application Support sandbox (never force-unwraps or crashes).
 public final class SharedStorage: @unchecked Sendable {
     public static let shared = SharedStorage()
 
@@ -15,11 +17,15 @@ public final class SharedStorage: @unchecked Sendable {
     private let snapshotFilename = "widget-snapshot.json"
     private let mutationsFilename = "pending-widget-mutations.json"
     private let stateFilename = "widget-state.json"
+    private let filterFilename = "widget-filter.json"
+
+    private var cachedResolvedGroupID: String?
+    private var didResolveGroupID = false
 
     private init() {}
 
-    /// Configured App Group identifier from Info.plist (injected at CI time via Secrets or empty).
-    public var configuredAppGroupID: String? {
+    /// Configured App Group identifier from Info.plist (if injected at CI time).
+    public var infoPlistAppGroupID: String? {
         guard let raw = Bundle.main.object(forInfoDictionaryKey: "AppGroupIdentifier") as? String else {
             return nil
         }
@@ -30,25 +36,52 @@ public final class SharedStorage: @unchecked Sendable {
         return trimmed
     }
 
-    /// True only when the runtime actually has write access to the App Group shared container.
+    /// Resolves the first usable App Group container ID authorized at runtime, checking Info.plist first
+    /// and then embedded.mobileprovision (so sideloaded builds with App Group profiles work automatically).
+    public var activeAppGroupID: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        if didResolveGroupID {
+            return cachedResolvedGroupID
+        }
+        didResolveGroupID = true
+
+        var candidates: [String] = []
+        if let explicit = infoPlistAppGroupID {
+            candidates.append(explicit)
+        }
+        candidates.append(contentsOf: discoverAppGroupsFromProvisioningProfiles())
+
+        var seen = Set<String>()
+        for groupID in candidates where seen.insert(groupID).inserted {
+            if fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID) != nil {
+                cachedResolvedGroupID = groupID
+                logger.info("Resolved active App Group container: \(groupID, privacy: .public)")
+                return groupID
+            }
+        }
+        cachedResolvedGroupID = nil
+        return nil
+    }
+
+    /// True only when the runtime actually has write access to a shared App Group container.
     public var isUsingAppGroup: Bool {
-        guard let groupID = configuredAppGroupID else { return false }
-        return fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID) != nil
+        activeAppGroupID != nil
     }
 
     /// Human-readable status displayed in Settings -> Diagnostics.
     public var storageStatusSummary: String {
-        if let groupID = configuredAppGroupID,
-           fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID) != nil {
-            return "App Group 共享容器已启用（\(groupID)）"
+        if let groupID = activeAppGroupID {
+            let source = (groupID == infoPlistAppGroupID) ? "CI 注入" : "证书自动发现"
+            return "App Group 已启用（\(source)：\(groupID)）"
         }
-        return "私有沙箱降级模式（未启用或证书未授权 App Groups）"
+        return "私有沙箱模式（未检测到可用 App Group 容器）"
     }
 
-    /// Root directory for shared widget snapshot, thumbnails, and pending mutations.
+    /// Root directory for shared widget snapshot, thumbnails, filter config, and pending mutations.
     public var rootDirectoryURL: URL {
         let baseURL: URL
-        if let groupID = configuredAppGroupID,
+        if let groupID = activeAppGroupID,
            let groupURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID) {
             baseURL = groupURL.appendingPathComponent("MemoCardShared", isDirectory: true)
         } else {
@@ -99,6 +132,28 @@ public final class SharedStorage: @unchecked Sendable {
         }
     }
 
+    // MARK: - Widget Filter Config
+
+    public func loadWidgetFilterConfig() -> WidgetFilterConfig {
+        lock.lock()
+        defer { lock.unlock() }
+        let url = rootDirectoryURL.appendingPathComponent(filterFilename)
+        guard let data = try? Data(contentsOf: url),
+              let config = try? JSONDecoder().decode(WidgetFilterConfig.self, from: data) else {
+            return WidgetFilterConfig()
+        }
+        return config
+    }
+
+    public func saveWidgetFilterConfig(_ config: WidgetFilterConfig) {
+        lock.lock()
+        defer { lock.unlock() }
+        let url = rootDirectoryURL.appendingPathComponent(filterFilename)
+        if let data = try? JSONEncoder().encode(config) {
+            try? data.write(to: url, options: [.atomic])
+        }
+    }
+
     // MARK: - Widget Rotation Offset
 
     private struct WidgetRotationState: Codable {
@@ -128,7 +183,6 @@ public final class SharedStorage: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        // 1. Immediately update the snapshot so the widget advances on the next timeline tick.
         let snapURL = rootDirectoryURL.appendingPathComponent(snapshotFilename)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -142,7 +196,6 @@ public final class SharedStorage: @unchecked Sendable {
             }
         }
 
-        // 2. Append pending mutation for main app SwiftData reconciliation.
         var mutations = loadMutationsUnlocked()
         if !mutations.contains(where: { $0.cardID == cardID && $0.action == .markMastered }) {
             mutations.append(PendingWidgetMutation(cardID: cardID, action: .markMastered))
@@ -161,6 +214,30 @@ public final class SharedStorage: @unchecked Sendable {
     }
 
     // MARK: - Private Helpers
+
+    private func discoverAppGroupsFromProvisioningProfiles() -> [String] {
+        var profileURLs: [URL] = []
+        if let ownProfile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
+            profileURLs.append(ownProfile)
+        }
+        // When running inside PlugIns/MemoCardWidget.appex, also check the host .app's embedded.mobileprovision.
+        let bundleURL = Bundle.main.bundleURL
+        if bundleURL.pathExtension == "appex" {
+            let hostAppURL = bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            let hostProfile = hostAppURL.appendingPathComponent("embedded.mobileprovision")
+            if fileManager.fileExists(atPath: hostProfile.path) {
+                profileURLs.append(hostProfile)
+            }
+        }
+
+        var discovered: [String] = []
+        for url in profileURLs {
+            if let data = try? Data(contentsOf: url) {
+                discovered.append(contentsOf: ProvisioningProfileParser.extractAppGroups(from: data))
+            }
+        }
+        return discovered
+    }
 
     private func loadStateUnlocked() -> WidgetRotationState {
         let url = rootDirectoryURL.appendingPathComponent(stateFilename)

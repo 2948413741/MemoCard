@@ -1,13 +1,19 @@
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
+import WidgetKit
 import MemoCardCore
 
 /// Settings screen covering OpenAI-compatible API (Keychain), typography/sticky defaults,
-/// lossless JSON backup export/import, Widget/App Group status, and Ad Hoc OSLog diagnostics.
+/// desktop widget filtering, lossless JSON backup export/import, App Group status, and Ad Hoc OSLog diagnostics.
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Query(sort: [SortDescriptor(\Deck.sortOrder), SortDescriptor(\Deck.createdAt)])
+    private var decks: [Deck]
+
     @State private var preferences = AppPreferences.shared
+    @State private var widgetFilter = SharedStorage.shared.loadWidgetFilterConfig()
+    @State private var syncedActiveCardCount = SharedStorage.shared.loadWidgetSnapshot().activeCards.count
 
     @State private var apiKeyDraft = ""
     @State private var apiKeySaved = false
@@ -79,6 +85,45 @@ struct SettingsView: View {
                 Text("API Key 仅保存在本机 iOS Keychain，绝不会写入代码仓库，也不会包含在导出的备份文件中。")
             }
 
+            Section {
+                Picker("小部件展示学科", selection: Binding<UUID?>(
+                    get: { widgetFilter.selectedDeckID },
+                    set: {
+                        widgetFilter.selectedDeckID = $0
+                        saveAndReloadWidgetFilter()
+                    }
+                )) {
+                    Text("全部学科").tag(UUID?.none)
+                    ForEach(decks) { deck in
+                        Text(deck.name).tag(UUID?.some(deck.id))
+                    }
+                }
+
+                Toggle("仅展示「生疏」与「模糊」卡片", isOn: Binding(
+                    get: { widgetFilter.onlyUnfamiliarOrVague },
+                    set: {
+                        widgetFilter.onlyUnfamiliarOrVague = $0
+                        saveAndReloadWidgetFilter()
+                    }
+                ))
+
+                Picker("小部件轮播排序", selection: Binding(
+                    get: { widgetFilter.sortMode },
+                    set: {
+                        widgetFilter.sortMode = $0
+                        saveAndReloadWidgetFilter()
+                    }
+                )) {
+                    ForEach(WidgetSortMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            } header: {
+                Text("桌面小部件筛选配置")
+            } footer: {
+                Text("修改后将立即同步并刷新 iPad 桌面上的墨卡复习小部件（支持中/大/超大尺寸）。")
+            }
+
             Section("阅读与新建便签默认项") {
                 HStack {
                     Text("Markdown 字号：\(Int(preferences.markdownFontSize)) pt")
@@ -129,10 +174,12 @@ struct SettingsView: View {
                     value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"))"
                 )
                 LabeledContent("共享存储状态", value: SharedStorage.shared.storageStatusSummary)
+                LabeledContent("已同步到小部件卡片数", value: "\(syncedActiveCardCount) 张")
 
                 Button {
                     SnapshotSyncService.syncSnapshot(from: modelContext)
-                    backupStatusMessage = "已手动刷新桌面小部件快照。"
+                    syncedActiveCardCount = SharedStorage.shared.loadWidgetSnapshot().activeCards.count
+                    backupStatusMessage = "已手动刷新桌面小部件快照（共 \(syncedActiveCardCount) 张待复习卡片）。"
                 } label: {
                     Label("立即同步桌面小部件快照", systemImage: "arrow.triangle.2.circlepath")
                 }
@@ -153,6 +200,8 @@ struct SettingsView: View {
         .onAppear {
             apiKeyDraft = KeychainStore.loadAPIKey()
             apiKeySaved = !apiKeyDraft.isEmpty
+            widgetFilter = SharedStorage.shared.loadWidgetFilterConfig()
+            syncedActiveCardCount = SharedStorage.shared.loadWidgetSnapshot().activeCards.count
         }
         .fileExporter(
             isPresented: $showBackupExporter,
@@ -265,6 +314,13 @@ struct SettingsView: View {
         } catch {
             backupStatusMessage = "生成备份失败：\(error.localizedDescription)"
         }
+    }
+
+    private func saveAndReloadWidgetFilter() {
+        SharedStorage.shared.saveWidgetFilterConfig(widgetFilter)
+        SnapshotSyncService.syncSnapshot(from: modelContext)
+        syncedActiveCardCount = SharedStorage.shared.loadWidgetSnapshot().activeCards.count
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     private func formattedDateStamp() -> String {

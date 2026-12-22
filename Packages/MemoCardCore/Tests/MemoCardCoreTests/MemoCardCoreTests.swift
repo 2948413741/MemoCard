@@ -180,4 +180,31 @@ final class MemoCardCoreTests: XCTestCase {
         XCTAssertTrue(parsed.keyPointsMarkdown.contains("要点一"))
         XCTAssertEqual(parsed.selfTestAnswerMarkdown, "结论：$E = mc^2$")
     }
+
+    func testProvisioningProfileParserExtractsAppGroups() {
+        let fakeCMSPrefix = Data([0x30, 0x82, 0x01, 0x02, 0x00, 0xFF])
+        let plistXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Entitlements</key>
+            <dict>
+                <key>com.apple.security.application-groups</key>
+                <array>
+                    <string>group.example.shared.1</string>
+                    <string>group.example.shared.2</string>
+                </array>
+            </dict>
+        </dict>
+        </plist>
+        """
+        let fakeCMSSuffix = Data([0xA0, 0x82, 0x00, 0x10])
+        var blob = fakeCMSPrefix
+        blob.append(Data(plistXML.utf8))
+        blob.append(fakeCMSSuffix)
+
+        let groups = ProvisioningProfileParser.extractAppGroups(from: blob)
+        XCTAssertEqual(groups, ["group.example.shared.1", "group.example.shared.2"])
+    }
 }
