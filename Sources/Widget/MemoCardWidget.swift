@@ -120,12 +120,18 @@ struct MemoCardWidgetEntryView: View {
         }
     }
 
+    private static let genericTitles: Set<String> = [
+        "图片复习卡", "手写便签", "剪贴板图片卡", "扫描复习卡", "未命名卡片"
+    ]
+
     private func cardContentView(_ card: WidgetCardItem) -> some View {
         let deepLink = URL(string: "memocard://card/\(card.id.uuidString)")
         let thumbnail = loadWidgetThumbnail(card.thumbnailFilename)
+        let isVisualFirst = thumbnail != nil && card.excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasCustomTitle = !Self.genericTitles.contains(card.title.trimmingCharacters(in: .whitespacesAndNewlines))
 
-        return VStack(alignment: .leading, spacing: 8) {
-            // Top bar: Mastery pill, deck name, progress counter
+        return VStack(alignment: .leading, spacing: 6) {
+            // Compact top bar: Mastery pill, optional deck/custom title, progress counter
             HStack(spacing: 6) {
                 HStack(spacing: 3) {
                     Image(systemName: card.masteryLevel.symbolName)
@@ -134,11 +140,16 @@ struct MemoCardWidgetEntryView: View {
                         .font(.system(size: 11, weight: .bold))
                 }
                 .foregroundStyle(card.masteryLevel.tintColor)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
                 .background(card.masteryLevel.tintColor.opacity(0.15), in: Capsule())
 
-                if let deckName = card.deckName {
+                if isVisualFirst && hasCustomTitle {
+                    Text(card.title)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                } else if let deckName = card.deckName {
                     Text(deckName)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -155,43 +166,50 @@ struct MemoCardWidgetEntryView: View {
             // Card body (clickable deep link into MemoCard)
             Link(destination: deepLink ?? URL(string: "memocard://review")!) {
                 Group {
-                    if family == .systemMedium || family == .systemExtraLarge {
-                        HStack(alignment: .top, spacing: 12) {
-                            textBody(card)
-                            if let thumbnail {
+                    if let thumbnail, isVisualFirst {
+                        // Visual-first card (image or handwriting only): give maximum uncropped full-frame space!
+                        Image(uiImage: thumbnail)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    } else if let thumbnail {
+                        // Mixed text + image card: always use scaledToFit so study text/diagrams are never cropped.
+                        if family == .systemMedium || family == .systemExtraLarge {
+                            HStack(alignment: .center, spacing: 10) {
+                                textBody(card)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                 Image(uiImage: thumbnail)
                                     .resizable()
-                                    .scaledToFill()
-                                    .frame(width: family == .systemExtraLarge ? 220 : 108)
-                                    .frame(maxHeight: .infinity)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .scaledToFit()
+                                    .frame(maxWidth: family == .systemExtraLarge ? 360 : 140, maxHeight: .infinity)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 6) {
+                                textBody(card)
+                                Image(uiImage: thumbnail)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                         }
                     } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            textBody(card)
-                            if let thumbnail {
-                                Image(uiImage: thumbnail)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 132)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }
-                        }
+                        textBody(card)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
 
-            // Interactive action row: Next Card + Mark Mastered (Archive)
+            // Sleek interactive action row: Next Card + Mark Mastered (Archive)
             HStack(spacing: 8) {
                 Button(intent: NextCardWidgetIntent(stateKey: entry.filterConfig.stateKey)) {
                     Label("换一张", systemImage: "arrow.triangle.2.circlepath")
                         .font(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.vertical, 5)
+                        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
                 .buttonStyle(.plain)
 
@@ -200,16 +218,17 @@ struct MemoCardWidgetEntryView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(MasteryLevel.mastered.tintColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.vertical, 5)
+                        .background(MasteryLevel.mastered.tintColor, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
         }
+        .padding(11)
     }
 
     private func textBody(_ card: WidgetCardItem) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(card.title)
                 .font(family == .systemMedium ? .headline : .title3.bold())
                 .foregroundStyle(.primary)
@@ -219,7 +238,7 @@ struct MemoCardWidgetEntryView: View {
                 Text(card.excerpt)
                     .font(family == .systemExtraLarge ? .body : .caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(family == .systemMedium ? 3 : 7)
+                    .lineLimit(family == .systemMedium ? 3 : 6)
             } else if card.hasHandwriting {
                 Label("手写便签卡片（点击打开查看）", systemImage: "pencil.tip")
                     .font(.caption)
@@ -262,6 +281,7 @@ struct MemoCardWidgetEntryView: View {
                     .multilineTextAlignment(.center)
             }
         }
+        .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .widgetURL(URL(string: "memocard://new-handwriting"))
     }
@@ -287,5 +307,6 @@ struct MemoCardReviewWidget: Widget {
         .configurationDisplayName("墨卡 · 桌面复习卡片")
         .description("在 iPad 桌面展示未掌握的复习卡片与手写便签，支持一键切换或标记已掌握归档。")
         .supportedFamilies([.systemMedium, .systemLarge, .systemExtraLarge])
+        .contentMarginsDisabled()
     }
 }

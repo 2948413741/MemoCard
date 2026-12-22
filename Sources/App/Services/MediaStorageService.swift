@@ -71,11 +71,12 @@ final class MediaStorageService: @unchecked Sendable {
         try? fileManager.removeItem(at: url)
     }
 
-    /// Generates a small JPEG (max 560px) inside the shared WidgetThumbnails folder so WidgetKit stays well under memory limits.
+    /// Generates a crisp Retina-ready JPEG (max 1400px) inside the shared WidgetThumbnails folder
+    /// so dense study-note text stays razor-sharp in Large/ExtraLarge iPad widgets while staying well under memory limits.
     func writeWidgetThumbnail(from sourceFilename: String, cardID: UUID) -> String? {
         guard let image = loadImage(filename: sourceFilename) else { return nil }
-        let thumb = downscale(image: image, maxDimension: 560)
-        guard let jpeg = thumb.jpegData(compressionQuality: 0.72) else { return nil }
+        let thumb = downscale(image: image, maxDimension: 1400)
+        guard let jpeg = thumb.jpegData(compressionQuality: 0.90) else { return nil }
         let targetName = "wthumb_\(cardID.uuidString).jpg"
         let targetURL = SharedStorage.shared.widgetThumbnailURL(filename: targetName)
         do {

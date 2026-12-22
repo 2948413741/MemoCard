@@ -46,13 +46,12 @@ struct StickyCardTileView: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
 
-            // Thumbnail preview (handwriting takes precedence if no photos, or first photo)
+            // Thumbnail preview (always scaledToFit so study notes & diagrams are never cropped)
             if let thumbImage = primaryPreviewImage {
                 Image(uiImage: thumbImage)
                     .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 132)
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 220)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
