@@ -118,10 +118,30 @@ struct SettingsView: View {
                         Text(mode.title).tag(mode)
                     }
                 }
+
+                Picker("图片卡片填充方式", selection: Binding(
+                    get: { widgetFilter.imageFillMode },
+                    set: {
+                        widgetFilter.imageFillMode = $0
+                        saveAndReloadWidgetFilter()
+                    }
+                )) {
+                    ForEach(WidgetImageFillMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+
+                Toggle("图片卡片显示右下角悬浮操作胶囊", isOn: Binding(
+                    get: { widgetFilter.showOverlayControlsOnImageCards },
+                    set: {
+                        widgetFilter.showOverlayControlsOnImageCards = $0
+                        saveAndReloadWidgetFilter()
+                    }
+                ))
             } header: {
-                Text("桌面小部件筛选配置")
+                Text("桌面小部件筛选与外观配置")
             } footer: {
-                Text("修改后将立即同步并刷新 iPad 桌面上的墨卡复习小部件（支持中/大/超大尺寸）。")
+                Text("图片/手写卡片现已默认采用零边距满幅图库布局；关闭右下角悬浮胶囊可获得与系统照片小部件完全一致的纯净视觉。")
             }
 
             Section("阅读与新建便签默认项") {

@@ -55,7 +55,6 @@ struct MemoCardTimelineProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<MemoCardWidgetEntry>) -> Void) {
         let now = Date()
         var entries: [MemoCardWidgetEntry] = []
-        // Rotate cards every 30 minutes across 4 hours, while interactive buttons refresh immediately.
         for step in 0..<8 {
             let entryDate = Calendar.current.date(byAdding: .minute, value: step * 30, to: now) ?? now
             entries.append(makeEntry(date: entryDate, extraOffset: step))
@@ -104,15 +103,28 @@ struct MemoCardWidgetEntryView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let card = entry.card
+        let thumbnail = card.flatMap { loadWidgetThumbnail($0.thumbnailFilename) }
+        let isVisualFirst = card != nil
+            && thumbnail != nil
+            && (card?.excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+
         Group {
-            if let card = entry.card {
-                cardContentView(card)
+            if let card {
+                if isVisualFirst, let thumbnail {
+                    fullBleedGalleryCardView(card: card, thumbnail: thumbnail)
+                } else {
+                    textOrMixedCardView(card: card, thumbnail: thumbnail)
+                }
             } else {
                 emptyWidgetView
             }
         }
         .containerBackground(for: .widget) {
-            if let card = entry.card {
+            if isVisualFirst, let thumbnail {
+                // Sample edge pixel color so full-bleed study cards blend invisibly like the native Photos widget.
+                sampledEdgeColor(from: thumbnail) ?? Color(.systemBackground)
+            } else if let card {
                 card.stickyColor.surfaceColor(for: colorScheme)
             } else {
                 Color(.secondarySystemBackground)
@@ -120,18 +132,79 @@ struct MemoCardWidgetEntryView: View {
         }
     }
 
-    private static let genericTitles: Set<String> = [
-        "图片复习卡", "手写便签", "剪贴板图片卡", "扫描复习卡", "未命名卡片"
-    ]
+    /// 100% full-bleed gallery-style layout matching the native Photos widget dimensions,
+    /// with optional ultra-compact floating translucent micro-controls tucked in the bottom-right corner.
+    private func fullBleedGalleryCardView(card: WidgetCardItem, thumbnail: UIImage) -> some View {
+        let deepLink = URL(string: "memocard://card/\(card.id.uuidString)") ?? URL(string: "memocard://review")!
 
-    private func cardContentView(_ card: WidgetCardItem) -> some View {
-        let deepLink = URL(string: "memocard://card/\(card.id.uuidString)")
-        let thumbnail = loadWidgetThumbnail(card.thumbnailFilename)
-        let isVisualFirst = thumbnail != nil && card.excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasCustomTitle = !Self.genericTitles.contains(card.title.trimmingCharacters(in: .whitespacesAndNewlines))
+        return ZStack(alignment: .bottomTrailing) {
+            Link(destination: deepLink) {
+                GeometryReader { proxy in
+                    Group {
+                        if entry.filterConfig.imageFillMode == .fill {
+                            Image(uiImage: thumbnail)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: proxy.size.width, height: proxy.size.height)
+                                .clipped()
+                        } else {
+                            Image(uiImage: thumbnail)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            if entry.filterConfig.showOverlayControlsOnImageCards {
+                HStack(spacing: 5) {
+                    // Subtle mastery + index micro-pill
+                    HStack(spacing: 3) {
+                        Circle()
+                            .fill(card.masteryLevel.tintColor)
+                            .frame(width: 6, height: 6)
+                        Text("\(card.masteryLevel.title) \(entry.displayIndex)/\(max(entry.poolCount, 1))")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(.ultraThinMaterial, in: Capsule())
+
+                    // Compact Next Card button
+                    Button(intent: NextCardWidgetIntent(stateKey: entry.filterConfig.stateKey)) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 26, height: 24)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    // Compact Mark Mastered & Archive button
+                    Button(intent: MarkMasteredWidgetIntent(cardID: card.id)) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 26, height: 24)
+                            .background(MasteryLevel.mastered.tintColor.opacity(0.92), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .shadow(color: .black.opacity(0.12), radius: 4, x: 0, y: 1)
+                .padding(.trailing, 8)
+                .padding(.bottom, 7)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func textOrMixedCardView(card: WidgetCardItem, thumbnail: UIImage?) -> some View {
+        let deepLink = URL(string: "memocard://card/\(card.id.uuidString)") ?? URL(string: "memocard://review")!
 
         return VStack(alignment: .leading, spacing: 6) {
-            // Compact top bar: Mastery pill, optional deck/custom title, progress counter
             HStack(spacing: 6) {
                 HStack(spacing: 3) {
                     Image(systemName: card.masteryLevel.symbolName)
@@ -144,12 +217,7 @@ struct MemoCardWidgetEntryView: View {
                 .padding(.vertical, 2.5)
                 .background(card.masteryLevel.tintColor.opacity(0.15), in: Capsule())
 
-                if isVisualFirst && hasCustomTitle {
-                    Text(card.title)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                } else if let deckName = card.deckName {
+                if let deckName = card.deckName {
                     Text(deckName)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -163,18 +231,9 @@ struct MemoCardWidgetEntryView: View {
                     .foregroundStyle(.secondary)
             }
 
-            // Card body (clickable deep link into MemoCard)
-            Link(destination: deepLink ?? URL(string: "memocard://review")!) {
+            Link(destination: deepLink) {
                 Group {
-                    if let thumbnail, isVisualFirst {
-                        // Visual-first card (image or handwriting only): give maximum uncropped full-frame space!
-                        Image(uiImage: thumbnail)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    } else if let thumbnail {
-                        // Mixed text + image card: always use scaledToFit so study text/diagrams are never cropped.
+                    if let thumbnail {
                         if family == .systemMedium || family == .systemExtraLarge {
                             HStack(alignment: .center, spacing: 10) {
                                 textBody(card)
@@ -182,7 +241,7 @@ struct MemoCardWidgetEntryView: View {
                                 Image(uiImage: thumbnail)
                                     .resizable()
                                     .scaledToFit()
-                                    .frame(maxWidth: family == .systemExtraLarge ? 360 : 140, maxHeight: .infinity)
+                                    .frame(maxWidth: family == .systemExtraLarge ? 380 : 145, maxHeight: .infinity)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                         } else {
@@ -202,7 +261,6 @@ struct MemoCardWidgetEntryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
 
-            // Sleek interactive action row: Next Card + Mark Mastered (Archive)
             HStack(spacing: 8) {
                 Button(intent: NextCardWidgetIntent(stateKey: entry.filterConfig.stateKey)) {
                     Label("换一张", systemImage: "arrow.triangle.2.circlepath")
@@ -239,14 +297,6 @@ struct MemoCardWidgetEntryView: View {
                     .font(family == .systemExtraLarge ? .body : .caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(family == .systemMedium ? 3 : 6)
-            } else if card.hasHandwriting {
-                Label("手写便签卡片（点击打开查看）", systemImage: "pencil.tip")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if card.imageCount > 0 {
-                Label("含 \(card.imageCount) 张复习图片（点击查看）", systemImage: "photo")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             if card.hasSelfTestAnswer {
@@ -292,6 +342,37 @@ struct MemoCardWidgetEntryView: View {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return UIImage(data: data)
     }
+
+    /// Samples the top-left 1x1 pixel of the card image in <1ms to seamlessly blend any edge margin.
+    private func sampledEdgeColor(from image: UIImage) -> Color? {
+        guard let cgImage = image.cgImage else { return nil }
+        var pixel: [UInt8] = [255, 255, 255, 255]
+        guard let context = CGContext(
+            data: &pixel,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        // Sample near (2, 2) to avoid 1px border artifacts while staying on the paper background.
+        let sampleX = min(2, max(0, cgImage.width - 1))
+        let sampleY = min(2, max(0, cgImage.height - 1))
+        if let cropped = cgImage.cropping(to: CGRect(x: sampleX, y: sampleY, width: 1, height: 1)) {
+            context.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return Color(
+                .sRGB,
+                red: Double(pixel[0]) / 255.0,
+                green: Double(pixel[1]) / 255.0,
+                blue: Double(pixel[2]) / 255.0,
+                opacity: 1.0
+            )
+        }
+        return nil
+    }
 }
 
 struct MemoCardReviewWidget: Widget {
@@ -305,7 +386,7 @@ struct MemoCardReviewWidget: Widget {
             MemoCardWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("墨卡 · 桌面复习卡片")
-        .description("在 iPad 桌面展示未掌握的复习卡片与手写便签，支持一键切换或标记已掌握归档。")
+        .description("在 iPad 桌面展示未掌握的复习卡片与手写便签，支持满幅图库显示、一键切换与标记已掌握归档。")
         .supportedFamilies([.systemMedium, .systemLarge, .systemExtraLarge])
         .contentMarginsDisabled()
     }

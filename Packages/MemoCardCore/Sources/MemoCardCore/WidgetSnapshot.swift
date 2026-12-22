@@ -176,21 +176,57 @@ public struct PendingWidgetMutation: Codable, Equatable, Sendable {
     }
 }
 
+/// Image scaling mode for visual-first (image/handwriting) desktop widgets.
+public enum WidgetImageFillMode: String, Codable, CaseIterable, Sendable {
+    case fit
+    case fill
+
+    public var title: String {
+        switch self {
+        case .fit: return "完整不裁边（边缘融合）"
+        case .fill: return "满屏铺满（图库效果）"
+        }
+    }
+}
+
 /// User-configured widget display preferences stored in SharedStorage so StaticConfiguration widgets
-/// always render reliably on sideloaded builds while still supporting deck and mastery filtering.
+/// always render reliably on sideloaded builds while still supporting deck, mastery, and gallery layout options.
 public struct WidgetFilterConfig: Codable, Equatable, Sendable {
     public var selectedDeckID: UUID?
     public var onlyUnfamiliarOrVague: Bool
     public var sortMode: WidgetSortMode
+    public var imageFillMode: WidgetImageFillMode
+    public var showOverlayControlsOnImageCards: Bool
 
     public init(
         selectedDeckID: UUID? = nil,
         onlyUnfamiliarOrVague: Bool = false,
-        sortMode: WidgetSortMode = .unfamiliarFirst
+        sortMode: WidgetSortMode = .unfamiliarFirst,
+        imageFillMode: WidgetImageFillMode = .fit,
+        showOverlayControlsOnImageCards: Bool = true
     ) {
         self.selectedDeckID = selectedDeckID
         self.onlyUnfamiliarOrVague = onlyUnfamiliarOrVague
         self.sortMode = sortMode
+        self.imageFillMode = imageFillMode
+        self.showOverlayControlsOnImageCards = showOverlayControlsOnImageCards
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case selectedDeckID
+        case onlyUnfamiliarOrVague
+        case sortMode
+        case imageFillMode
+        case showOverlayControlsOnImageCards
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.selectedDeckID = try c.decodeIfPresent(UUID.self, forKey: .selectedDeckID)
+        self.onlyUnfamiliarOrVague = try c.decodeIfPresent(Bool.self, forKey: .onlyUnfamiliarOrVague) ?? false
+        self.sortMode = try c.decodeIfPresent(WidgetSortMode.self, forKey: .sortMode) ?? .unfamiliarFirst
+        self.imageFillMode = try c.decodeIfPresent(WidgetImageFillMode.self, forKey: .imageFillMode) ?? .fit
+        self.showOverlayControlsOnImageCards = try c.decodeIfPresent(Bool.self, forKey: .showOverlayControlsOnImageCards) ?? true
     }
 
     public var stateKey: String {

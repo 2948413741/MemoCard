@@ -25,11 +25,11 @@ final class MediaStorageService: @unchecked Sendable {
         mediaDirectoryURL.appendingPathComponent(filename)
     }
 
-    /// Saves a UIImage as compressed JPEG (max dimension 2200px) and returns its generated filename.
+    /// Saves a UIImage at high quality (max dimension 2400px) and returns its generated filename.
     @discardableResult
     func saveImage(_ image: UIImage, preferredName: String? = nil) throws -> String {
-        let resized = downscale(image: image, maxDimension: 2200)
-        guard let data = resized.jpegData(compressionQuality: 0.85) else {
+        let resized = downscale(image: image, maxDimension: 2400)
+        guard let data = resized.jpegData(compressionQuality: 0.94) else {
             throw NSError(domain: "MediaStorage", code: 1, userInfo: [NSLocalizedDescriptionKey: "图片编码失败"])
         }
         let filename = preferredName ?? "img_\(UUID().uuidString).jpg"
@@ -48,7 +48,7 @@ final class MediaStorageService: @unchecked Sendable {
     @discardableResult
     func saveHandwritingThumbnail(_ image: UIImage, cardID: UUID) throws -> String {
         let filename = "handwriting_\(cardID.uuidString).png"
-        let resized = downscale(image: image, maxDimension: 1600)
+        let resized = downscale(image: image, maxDimension: 1800)
         guard let data = resized.pngData() else {
             throw NSError(domain: "MediaStorage", code: 2, userInfo: [NSLocalizedDescriptionKey: "手写缩略图编码失败"])
         }
@@ -71,16 +71,28 @@ final class MediaStorageService: @unchecked Sendable {
         try? fileManager.removeItem(at: url)
     }
 
-    /// Generates a crisp Retina-ready JPEG (max 1400px) inside the shared WidgetThumbnails folder
-    /// so dense study-note text stays razor-sharp in Large/ExtraLarge iPad widgets while staying well under memory limits.
+    /// Generates a crisp 1600px Retina lossless PNG (or high-quality JPEG fallback if huge) inside
+    /// WidgetThumbnails so dense Chinese study notes render as sharply as the native Photos widget.
     func writeWidgetThumbnail(from sourceFilename: String, cardID: UUID) -> String? {
         guard let image = loadImage(filename: sourceFilename) else { return nil }
-        let thumb = downscale(image: image, maxDimension: 1400)
-        guard let jpeg = thumb.jpegData(compressionQuality: 0.90) else { return nil }
-        let targetName = "wthumb_\(cardID.uuidString).jpg"
+        let thumb = downscale(image: image, maxDimension: 1600)
+
+        let data: Data
+        let ext: String
+        if let png = thumb.pngData(), png.count <= 2_500_000 {
+            data = png
+            ext = "png"
+        } else if let jpeg = thumb.jpegData(compressionQuality: 0.94) {
+            data = jpeg
+            ext = "jpg"
+        } else {
+            return nil
+        }
+
+        let targetName = "wthumb_\(cardID.uuidString).\(ext)"
         let targetURL = SharedStorage.shared.widgetThumbnailURL(filename: targetName)
         do {
-            try jpeg.write(to: targetURL, options: [.atomic])
+            try data.write(to: targetURL, options: [.atomic])
             return targetName
         } catch {
             logger.error("Failed to write widget thumbnail: \(error.localizedDescription, privacy: .public)")
