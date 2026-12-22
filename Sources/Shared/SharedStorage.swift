@@ -12,7 +12,7 @@ public final class SharedStorage: @unchecked Sendable {
 
     private let logger = Logger(subsystem: "com.memocard.app", category: "SharedStorage")
     private let fileManager = FileManager.default
-    private let lock = NSLock()
+    private let lock = NSRecursiveLock()
 
     private let snapshotFilename = "widget-snapshot.json"
     private let mutationsFilename = "pending-widget-mutations.json"
