@@ -70,10 +70,10 @@ def main() -> int:
     sources:
       - path: Sources/Widget
       - path: Sources/Shared
-    info:
-      path: Resources/Info/Widget-Info.plist
     settings:
       base:
+        INFOPLIST_FILE: Resources/Info/Widget-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
         PRODUCT_BUNDLE_IDENTIFIER: "{bundle_id}.widget"
         PRODUCT_NAME: MemoCardWidget
         SKIP_INSTALL: YES
@@ -117,10 +117,10 @@ targets:
       - path: Resources/WebRenderer
         buildPhase: resources
         type: folder
-    info:
-      path: Resources/Info/App-Info.plist
     settings:
       base:
+        INFOPLIST_FILE: Resources/Info/App-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
         PRODUCT_BUNDLE_IDENTIFIER: "{bundle_id}"
         PRODUCT_NAME: MemoCard
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

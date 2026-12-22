@@ -93,6 +93,11 @@ jobs:
           fi
           rm -rf Payload MemoCard.xcodeproj build-spec.yml dist/no-widget
 
+      - name: Verify Compiled IPA Integrity
+        run: |
+          python3 scripts/verify_ipa.py --ipa dist/MemoCard-no-widget-unsigned.ipa
+          python3 scripts/verify_ipa.py --ipa dist/MemoCard-with-widget-unsigned.ipa --expect-widget
+
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
