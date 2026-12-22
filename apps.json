@@ -3,5 +3,44 @@
   "identifier": "com.personal.memocard.source",
   "subtitle": "无 Mac 云端编译未签名 IPA 软件源（适配 Feather / KSign）",
   "iconURL": "https://raw.githubusercontent.com/2948413741/MemoCard/main/Resources/icon.png",
-  "apps": []
+  "apps": [
+    {
+      "name": "墨卡 MemoCard（单 Target 保底版）",
+      "bundleIdentifier": "com.personal.memocard",
+      "developerName": "2948413741",
+      "subtitle": "适配单显式描述文件 · 无小部件扩展 · 100% 稳装",
+      "localizedDescription": "iPadOS 复习卡片与 Apple Pencil 手写便签工具：支持 Markdown/LaTeX 离线渲染、多图与文档扫描、四级掌握度自动归档、自定义 OpenAI 兼容 AI OCR 与要点提炼、本地全量备份。本版本为纯单 Target，保证单显式 .mobileprovision 证书顺利签名安装。",
+      "iconURL": "https://raw.githubusercontent.com/2948413741/MemoCard/main/Resources/icon.png",
+      "tintColor": "#4F46E5",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "date": "2026-12-22",
+          "localizedDescription": "自动构建发布双版未签名 IPA",
+          "downloadURL": "https://github.com/2948413741/MemoCard/releases/download/v1.0.0/MemoCard-no-widget-unsigned.ipa",
+          "size": 4324706,
+          "minOSVersion": "18.0"
+        }
+      ]
+    },
+    {
+      "name": "墨卡 MemoCard（含桌面小部件版）",
+      "bundleIdentifier": "com.personal.memocard.full",
+      "developerName": "2948413741",
+      "subtitle": "含原生 WidgetKit 桌面复习小部件（需支持扩展的证书）",
+      "localizedDescription": "完整包含原生 WidgetKit 桌面复习小部件（支持中/大/超大尺寸、学科筛选、换一张与已掌握归档交互按钮）。注意：签名扩展需要通配符证书或为 .widget 配套独立描述文件。",
+      "iconURL": "https://raw.githubusercontent.com/2948413741/MemoCard/main/Resources/icon.png",
+      "tintColor": "#4F46E5",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "date": "2026-12-22",
+          "localizedDescription": "自动构建发布双版未签名 IPA",
+          "downloadURL": "https://github.com/2948413741/MemoCard/releases/download/v1.0.0/MemoCard-with-widget-unsigned.ipa",
+          "size": 4521252,
+          "minOSVersion": "18.0"
+        }
+      ]
+    }
+  ]
 }
