@@ -105,12 +105,13 @@ public struct OpenAIClient: Sendable {
             ])
         }
 
+        let userContent: Any = imageDataList.isEmpty ? userText : contentParts
         let payload: [String: Any] = [
             "model": config.model,
             "temperature": 0.2,
             "messages": [
                 ["role": "system", "content": systemPrompt],
-                ["role": "user", "content": imageDataList.isEmpty ? userText : contentParts]
+                ["role": "user", "content": userContent]
             ]
         ]
 
