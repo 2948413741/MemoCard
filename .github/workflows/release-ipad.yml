@@ -1,0 +1,158 @@
+name: Release Dual Unsigned iPad IPAs
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+      release_notes:
+        description: "Short changelog for apps.json and GitHub Release"
+        required: false
+        default: "自动构建发布双版未签名 IPA（单 Target 保底版 + 含桌面小部件版）"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-ipad:
+    runs-on: xcode-27
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve Version Metadata
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ github.event.inputs.tag_name }}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Run MemoCardCore Unit Tests
+        run: |
+          swift test --package-path Packages/MemoCardCore
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+
+      - name: Build No-Widget Unsigned IPA & dSYM
+        env:
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+        run: |
+          python3 scripts/prepare_xcodegen.py \
+            --variant no-widget \
+            --bundle-id "${APP_BUNDLE_ID:-com.personal.memocard}" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build "${{ github.run_number }}" \
+            --output build-spec.yml
+          xcodegen generate --spec build-spec.yml
+          xcodebuild -project MemoCard.xcodeproj \
+            -scheme MemoCard \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/no-widget \
+            clean build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          mkdir -p dist Payload
+          rm -rf Payload/*
+          cp -R build/no-widget/Build/Products/Release-iphoneos/MemoCard.app Payload/
+          zip -r -y dist/MemoCard-no-widget-unsigned.ipa Payload
+          if [ -d build/no-widget/Build/Products/Release-iphoneos/MemoCard.app.dSYM ]; then
+            zip -r dist/MemoCard-no-widget-dSYM.zip build/no-widget/Build/Products/Release-iphoneos/MemoCard.app.dSYM
+          fi
+          rm -rf Payload MemoCard.xcodeproj build-spec.yml
+
+      - name: Build With-Widget Unsigned IPA & dSYM
+        env:
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          APP_GROUP_ID: ${{ secrets.APP_GROUP_ID }}
+        run: |
+          python3 scripts/prepare_xcodegen.py \
+            --variant with-widget \
+            --bundle-id "${APP_BUNDLE_ID:-com.personal.memocard}" \
+            --app-group-id "${APP_GROUP_ID:-}" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build "${{ github.run_number }}" \
+            --output build-spec.yml
+          xcodegen generate --spec build-spec.yml
+          xcodebuild -project MemoCard.xcodeproj \
+            -scheme MemoCard \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/with-widget \
+            clean build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          mkdir -p dist Payload
+          rm -rf Payload/*
+          cp -R build/with-widget/Build/Products/Release-iphoneos/MemoCard.app Payload/
+          zip -r -y dist/MemoCard-with-widget-unsigned.ipa Payload
+          if [ -d build/with-widget/Build/Products/Release-iphoneos/MemoCard.app.dSYM ]; then
+            zip -r dist/MemoCard-with-widget-dSYM.zip build/with-widget/Build/Products/Release-iphoneos/MemoCard.app.dSYM
+          fi
+          rm -rf Payload MemoCard.xcodeproj build-spec.yml
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: memocard-release-${{ steps.meta.outputs.tag }}
+          path: dist/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          NOTES="${{ github.event.inputs.release_notes }}"
+          if [ -z "$NOTES" ]; then
+            NOTES="MemoCard ${TAG} 双版未签名 IPA（含单 Target 保底版与原生 WidgetKit 小部件版）及 dSYM 符号表。"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "MemoCard ${TAG}" \
+              --notes "$NOTES"
+          fi
+
+      - name: Update AltStore v2 apps.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout main
+          git pull --ff-only origin main
+          python3 scripts/update_apps_json.py \
+            --repo "${{ github.repository }}" \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --notes "${{ github.event.inputs.release_notes || '自动构建发布双版未签名 IPA' }}" \
+            --no-widget-ipa dist/MemoCard-no-widget-unsigned.ipa \
+            --with-widget-ipa dist/MemoCard-with-widget-unsigned.ipa \
+            --bundle-id "com.personal.memocard" \
+            --apps-json apps.json
+          if ! git diff --quiet apps.json; then
+            git add apps.json
+            git commit -m "chore(source): update apps.json for ${{ steps.meta.outputs.tag }}"
+            git push origin main
+          fi

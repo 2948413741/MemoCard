@@ -1,0 +1,42 @@
+# Certificates, Provisioning Profiles & Secrets (NEVER commit!)
+*.p12
+*.mobileprovision
+*.cer
+*.p8
+*.pem
+*.key
+profile.plist
+.env
+.env.*
+
+# Xcode & Generated Project Files (generated via XcodeGen in CI)
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+build/
+dist/
+Payload/
+*.ipa
+*.dSYM/
+*.dSYM.zip
+build-spec.yml
+
+# SwiftPM & Local Test Artifacts
+.build/
+.swiftpm/
+
+# CI & Debug Logs
+ci-*.log
+*.ips
+crashes/
+
+# OS & Editor Noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.pyc

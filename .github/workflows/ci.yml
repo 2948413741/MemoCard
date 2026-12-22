@@ -1,0 +1,100 @@
+name: CI Build & Test (iPadOS)
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "apps.json"
+      - "README.md"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: xcode-27
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift Versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Run MemoCardCore Unit Tests
+        run: |
+          swift test --package-path Packages/MemoCardCore
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+
+      - name: Build Unsigned IPA (No-Widget Single-Target Fallback)
+        env:
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+        run: |
+          python3 scripts/prepare_xcodegen.py \
+            --variant no-widget \
+            --bundle-id "${APP_BUNDLE_ID:-com.personal.memocard}" \
+            --version "1.0.0" \
+            --build "${{ github.run_number }}" \
+            --output build-spec.yml
+          xcodegen generate --spec build-spec.yml
+          xcodebuild -project MemoCard.xcodeproj \
+            -scheme MemoCard \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/no-widget \
+            clean build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          mkdir -p dist/no-widget Payload
+          rm -rf Payload/*
+          cp -R build/no-widget/Build/Products/Release-iphoneos/MemoCard.app Payload/
+          zip -r -y dist/MemoCard-no-widget-unsigned.ipa Payload
+          rm -rf Payload MemoCard.xcodeproj build-spec.yml
+
+      - name: Build Unsigned IPA (With WidgetKit Extension)
+        env:
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          APP_GROUP_ID: ${{ secrets.APP_GROUP_ID }}
+        run: |
+          python3 scripts/prepare_xcodegen.py \
+            --variant with-widget \
+            --bundle-id "${APP_BUNDLE_ID:-com.personal.memocard}" \
+            --app-group-id "${APP_GROUP_ID:-}" \
+            --version "1.0.0" \
+            --build "${{ github.run_number }}" \
+            --output build-spec.yml
+          xcodegen generate --spec build-spec.yml
+          xcodebuild -project MemoCard.xcodeproj \
+            -scheme MemoCard \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/with-widget \
+            clean build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          mkdir -p dist Payload
+          rm -rf Payload/*
+          cp -R build/with-widget/Build/Products/Release-iphoneos/MemoCard.app Payload/
+          zip -r -y dist/MemoCard-with-widget-unsigned.ipa Payload
+          if [ -d build/with-widget/Build/Products/Release-iphoneos/MemoCard.app.dSYM ]; then
+            zip -r dist/MemoCard-dSYM.zip build/with-widget/Build/Products/Release-iphoneos/MemoCard.app.dSYM
+          fi
+          rm -rf Payload MemoCard.xcodeproj build-spec.yml dist/no-widget
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: memocard-unsigned-ipas
+          path: dist/

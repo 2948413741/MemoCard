@@ -1,0 +1,7 @@
+{
+  "name": "墨卡 MemoCard 自用软件源",
+  "identifier": "com.personal.memocard.source",
+  "subtitle": "无 Mac 云端编译未签名 IPA 软件源（适配 Feather / KSign）",
+  "iconURL": "https://raw.githubusercontent.com/2948413741/MemoCard/main/Resources/icon.png",
+  "apps": []
+}
