@@ -65,8 +65,9 @@ final class StudyCard {
         self.paperStyleRawValue = paperStyle.rawValue
         self.stickyColorRawValue = stickyColor.rawValue
         self.masteryRawValue = masteryLevel.rawValue
-        self.isArchived = isArchived || masteryLevel.shouldAutoArchive
-        self.archivedAt = self.isArchived ? (archivedAt ?? Date()) : nil
+        let resolvedArchived = isArchived || masteryLevel.shouldAutoArchive
+        self.isArchived = resolvedArchived
+        self.archivedAt = resolvedArchived ? (archivedAt ?? Date()) : nil
         self.deck = deck
         self.tags = tags
         self.reviewCount = reviewCount
