@@ -14,6 +14,14 @@
       "tintColor": "#4F46E5",
       "versions": [
         {
+          "version": "1.0.6",
+          "date": "2026-12-22",
+          "localizedDescription": "统一所有桌面小部件卡片样式：非图片（Markdown/图文）卡片也去掉上下固定栏，改用右下角极简透明悬浮胶囊",
+          "downloadURL": "https://github.com/2948413741/MemoCard/releases/download/v1.0.6/MemoCard-no-widget-unsigned.ipa",
+          "size": 4343226,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "1.0.5",
           "date": "2026-12-22",
           "localizedDescription": "纯图/手写桌面小部件升级为图库级 100% 满幅显示（边角自动取色融合 + 右下角可隐藏悬浮微胶囊 + 1600px 无损 PNG 缩略图）",
@@ -72,6 +80,14 @@
       "iconURL": "https://raw.githubusercontent.com/2948413741/MemoCard/main/Resources/icon.png",
       "tintColor": "#4F46E5",
       "versions": [
+        {
+          "version": "1.0.6",
+          "date": "2026-12-22",
+          "localizedDescription": "统一所有桌面小部件卡片样式：非图片（Markdown/图文）卡片也去掉上下固定栏，改用右下角极简透明悬浮胶囊",
+          "downloadURL": "https://github.com/2948413741/MemoCard/releases/download/v1.0.6/MemoCard-with-widget-unsigned.ipa",
+          "size": 4548676,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "1.0.5",
           "date": "2026-12-22",
