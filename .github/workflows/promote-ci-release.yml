@@ -1,0 +1,73 @@
+name: Promote Green CI Artifact to Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ci_run_id:
+        description: "Completed CI Build & Test run ID containing memocard-unsigned-ipas"
+        required: true
+      tag_name:
+        description: "Release tag (e.g. v1.0.3)"
+        required: true
+      release_notes:
+        description: "Short changelog for GitHub Release and apps.json"
+        required: false
+        default: "由已通过 xcode-27 校验的构建产物自动发布双版未签名 IPA"
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Download & Verify CI Artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          gh run download "${{ github.event.inputs.ci_run_id }}" -n memocard-unsigned-ipas -D dist
+          ls -la dist
+          python3 scripts/verify_ipa.py --ipa dist/MemoCard-no-widget-unsigned.ipa
+          python3 scripts/verify_ipa.py --ipa dist/MemoCard-with-widget-unsigned.ipa --expect-widget
+
+      - name: Publish / Update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag_name }}"
+          NOTES="${{ github.event.inputs.release_notes }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "MemoCard ${TAG}" \
+              --notes "$NOTES"
+          fi
+
+      - name: Update AltStore v2 apps.json
+        run: |
+          TAG="${{ github.event.inputs.tag_name }}"
+          VERSION="${TAG#v}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/update_apps_json.py \
+            --repo "${{ github.repository }}" \
+            --tag "$TAG" \
+            --version "$VERSION" \
+            --notes "${{ github.event.inputs.release_notes }}" \
+            --no-widget-ipa dist/MemoCard-no-widget-unsigned.ipa \
+            --with-widget-ipa dist/MemoCard-with-widget-unsigned.ipa \
+            --bundle-id "com.personal.memocard" \
+            --apps-json apps.json
+          if ! git diff --quiet apps.json; then
+            git add apps.json
+            git commit -m "chore(source): update apps.json for ${TAG}"
+            git push origin main
+          fi
